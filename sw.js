@@ -1,6 +1,6 @@
 const CACHE_NAME = 'idle-clicker-cache-v0.19';
 const FILES_TO_CACHE = [
-  './',
+  './docs/',
   './index.html',
   './manifest.json',
   './sw.js'
