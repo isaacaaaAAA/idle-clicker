@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Idle Clicker Ultimate v0.19</title>
+<link rel="manifest" href="manifest.json">
+<style>
+  /* Compact vibrant GUI (keeps the look you liked) */
+  :root { --bg1:#141e30; --bg2:#243b55; --muted:#d7e3ff; }
+  body{font-family:"Segoe UI",Arial,sans-serif;margin:0;background:linear-gradient(135deg,var(--bg1),var(--bg2));color:#fff;display:flex;flex-direction:column;align-items:center;padding:10px;overflow:hidden}
+  h1{font-size:30px;color:#ffd966;text-shadow:0 0 12px #ffd966;margin:6px 0 10px;animation:pop 2s infinite}
+  @keyframes pop{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+  #game{width:780px;max-width:96%;display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:auto auto;gap:10px}
+  .box{border-radius:14px;padding:10px;box-shadow:0 6px 20px rgba(0,0,0,0.45);font-size:13px}
+  #box1{background:rgba(46,204,113,0.95)} /* green */
+  #box2{background:rgba(52,152,219,0.95)} /* blue */
+  #box3{background:rgba(241,196,15,0.95)}  /* gold */
+  #box4{background:rgba(155,89,182,0.95)}  /* purple */
+  #box5{background:rgba(127,127,127,0.95)} /* gray achievements */
+  button{display:block;width:100%;padding:8px;border-radius:10px;border:0;cursor:pointer;margin:6px 0;font-weight:700;transition:transform .15s;position:relative;overflow:hidden}
+  button::after{content:"";position:absolute;left:-100%;top:0;width:100%;height:100%;background:rgba(255,255,255,0.12);transition:left .35s}
+  button:hover::after{left:100%}button:hover{transform:translateY(-3px)}
+  .buy{background:#2e7d32;color:white} .sell{background:#b71c1c;color:white}
+  #cpcList,#cpsList,#ladderList,#logBox,#achievementList{background:#0e1114;border-radius:8px;padding:6px;max-height:120px;overflow:auto;font-size:12px}
+  .popup{position:fixed;right:12px;top:12px;background:#ff9800;color:#111;padding:8px 12px;border-radius:8px;font-weight:800;z-index:2000;box-shadow:0 6px 20px rgba(0,0,0,0.4)}
+  #version{position:fixed;right:10px;bottom:6px;color:#c3c3c3;font-size:12px}
+  /* tutorial overlay */
+  #tutorialOverlay{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;z-index:1500}
+  #tutorialBox{background:#23272a;padding:18px;border-radius:12px;max-width:420px;color:#ecf2ff}
+</style>
+</head>
+<body>
+  <h1>Idle Clicker Ultimate</h1>
+
+  <div id="game">
+    <!-- Box 1: CPC (Green) -->
+    <div class="box" id="box1">
+      <h3>💎 CPC Upgrades</h3>
+      <button id="clickBtn" class="buy">CLICK! (Get coins)</button>
+      <div id="cpcList"></div>
+    </div>
+
+    <!-- Box 2: CPS (Blue) -->
+    <div class="box" id="box2">
+      <h3>⚡ CPS Generators</h3>
+      <div id="cpsList"></div>
+    </div>
+
+    <!-- Box 5: Achievements (Gray) - to left of Prestige -->
+    <div class="box" id="box5">
+      <h3>🏆 Achievements</h3>
+      <div id="achievementList"></div>
+    </div>
+
+    <!-- Box 3: Prestige & PP shop (Gold) -->
+    <div class="box" id="box3">
+      <h3>✨ Prestige & PP Shop</h3>
+      <div>Coins: <span id="coins">0</span></div>
+      <div>CPC: <span id="cpc">1</span></div>
+      <div>CPS: <span id="cps">0</span></div>
+      <div>PP: <span id="pp">0</span></div>
+      <div id="ladderList"></div>
+      <button id="prestigeBtn" class="buy">Prestige (Reset for PP)</button>
+    </div>
+
+    <!-- Box 4: Log (Purple) -->
+    <div class="box" id="box4">
+      <h3>📜 Log</h3>
+      <div id="logBox"></div>
+      <button id="saveBtn">💾 Save</button>
+      <button id="resetBtn" class="sell">🗑 Reset</button>
+    </div>
+  </div>
+
+  <div id="version">v0.19</div>
+
+  <!-- tutorial overlay -->
+  <div id="tutorialOverlay">
+    <div id="tutorialBox">
+      <h3>Tutorial — basics</h3>
+      <p id="tutorialText">Welcome! Press Next to learn how to play.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+        <button id="tutorialNext">Next</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* -------------------------
+   Service Worker registration
+   ------------------------- */
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').then(reg=>{
+    console.log('ServiceWorker registered', reg.scope);
+  }).catch(err=>console.warn('SW reg failed', err));
+}
+
+/* -------------------------
+   Game state & definitions
+   ------------------------- */
+const SAVE_KEY = 'idle_clicker_v0_19';
+let coins = 0, cpc = 1, cps = 0, prestigePoints = 0, prestigeMultiplier = 1;
+let tutorialStep = 0;
+
+// base upgrades (two extra CPC added earlier)
+const baseUpgrades = {
+  click1:{name:"Finger Trainer", baseCost:50, cpc:1, cps:0},
+  click2:{name:"Golden Glove", baseCost:500, cpc:10, cps:0},
+  click3:{name:"Diamond Finger", baseCost:5000, cpc:100, cps:0},
+  click4:{name:"Platinum Knuckle", baseCost:20000, cpc:500, cps:0},
+  click5:{name:"Titanium Palm", baseCost:100000, cpc:2000, cps:0},
+  gen1:{name:"Mini Miner", baseCost:100, cpc:0, cps:1},
+  gen2:{name:"Coin Factory", baseCost:1000, cpc:0, cps:10},
+  gen3:{name:"Magic Printer", baseCost:5000, cpc:0, cps:50},
+  gen4:{name:"Crypto Farm", baseCost:20000, cpc:0, cps:200},
+  gen5:{name:"Galaxy Extractor", baseCost:100000, cpc:0, cps:1000},
+  gen6:{name:"Quantum Mint", baseCost:500000, cpc:0, cps:5000},
+  gen7:{name:"Universe Forge", baseCost:2500000, cpc:0, cps:25000}
+};
+let upgrades = {};
+function resetUpgrades(){
+  upgrades = {};
+  for(const k in baseUpgrades) upgrades[k] = {...baseUpgrades[k], cost: baseUpgrades[k].baseCost, owned: 0};
+}
+resetUpgrades();
+
+// prestige ladder (exponential PP costs)
+let ladder = [];
+for(let i=1;i<=50;i++){
+  ladder.push({
+    id:i, name:`Modifier ${i}`, cost: Math.floor(5 * Math.pow(4, i-1)),
+    bought:false,
+    effect: (function(i){ return function(){
+      if(i % 3 === 0) cpc += 1;
+      else if(i % 3 === 1) cps += 5;
+      else prestigeMultiplier += 0.01;
+    }})(i)
+  });
+}
+
+// achievements (25)
+let achievements = [];
+for(let i=1;i<=25;i++){
+  achievements.push({
+    id:i,
+    name: `Achievement ${i}`,
+    description: `Earn ${i*1000} coins`,
+    earned:false,
+    condition: function(){ return coins >= i*1000; }
+  });
+}
+
+/* -------------------------
+   UI helpers
+   ------------------------- */
+const $ = id => document.getElementById(id);
+function format(num){
+  if(num >= 1e12) return (num/1e12).toFixed(2)+'T';
+  if(num >= 1e9) return (num/1e9).toFixed(2)+'B';
+  if(num >= 1e6) return (num/1e6).toFixed(2)+'M';
+  if(num >= 1e3) return (num/1e3).toFixed(2)+'K';
+  return Math.floor(num).toString();
+}
+function showPopup(text){
+  const p = document.createElement('div'); p.className='popup'; p.textContent = text; document.body.appendChild(p);
+  setTimeout(()=> p.remove(), 3000);
+}
+function log(msg){
+  const box = $('logBox'); const d = document.createElement('div'); d.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`; box.appendChild(d); box.scrollTop = box.scrollHeight;
+}
+
+/* -------------------------
+   Core game actions
+   ------------------------- */
+function clickCoin(){ coins += cpc; checkAchievements(); updateUI(); }
+function buyUpgrade(key){
+  const u = upgrades[key];
+  if(coins >= u.cost){
+    coins -= u.cost; cpc += u.cpc; cps += u.cps; u.owned++; u.cost = Math.floor(u.cost * 1.5);
+    log(`Bought ${u.name} (owned: ${u.owned})`); checkAchievements(); updateUI();
+  } else showPopup("Not enough coins");
+}
+function sellUpgrade(key){
+  const u = upgrades[key];
+  if(u.owned > 0){
+    u.owned--; cpc -= u.cpc; cps -= u.cps;
+    const refund = Math.floor(u.cost/3);
+    coins += refund;
+    // gently reduce price back a bit
+    u.cost = Math.max(baseUpgrades[key].baseCost, Math.floor(u.cost / 1.5));
+    log(`Sold ${u.name} (refund ${refund})`); updateUI();
+  }
+}
+function prestige(){
+  const gain = Math.floor(Math.sqrt(coins / 10000) * prestigeMultiplier);
+  if(gain <= 0){ showPopup("Need more coins to prestige"); return; }
+  if(!confirm(`Prestige for ${gain} PP and reset upgrades?`)) return;
+  prestigePoints += gain;
+  coins = 0; cpc = 1; cps = 0;
+  resetUpgrades();
+  log(`Prestiged: +${gain} PP`);
+  updateUI();
+}
+
+/* buy ladder modifier */
+function buyModifier(id){
+  const m = ladder.find(x=>x.id===id);
+  if(!m) return;
+  if(m.bought){ showPopup("Already bought"); return; }
+  if(prestigePoints < m.cost){ showPopup("Not enough PP"); return; }
+  prestigePoints -= m.cost;
+  m.bought = true;
+  m.effect();
+  log(`Unlocked ${m.name}`);
+  updateUI();
+}
+
+/* achievements */
+function checkAchievements(){
+  achievements.forEach(a=>{
+    if(!a.earned && a.condition()){
+      a.earned = true;
+      showPopup(`🏆 ${a.name} unlocked!`);
+      log(`Achievement: ${a.name}`);
+    }
+  });
+}
+
+/* -------------------------
+   UI render / save / load
+   ------------------------- */
+function updateUI(){
+  $('coins').textContent = format(coins);
+  $('cpc').textContent = format(cpc);
+  $('cps').textContent = format(cps);
+  $('pp').textContent = format(prestigePoints);
+
+  // lists
+  const cpcList = $('cpcList'); cpcList.innerHTML = '';
+  const cpsList = $('cpsList'); cpsList.innerHTML = '';
+  for(const k in upgrades){
+    const u = upgrades[k];
+    const buy = document.createElement('button'); buy.textContent = `${u.name} (${u.owned}) — ${format(u.cost)}`; buy.className = 'buy';
+    buy.onclick = ()=> buyUpgrade(k);
+    const sell = document.createElement('button'); sell.textContent = `Sell 1`; sell.className='sell';
+    sell.onclick = ()=> sellUpgrade(k);
+    if(u.cpc > 0){ cpcList.appendChild(buy); cpcList.appendChild(sell); } else { cpsList.appendChild(buy); cpsList.appendChild(sell); }
+  }
+
+  // ladder list
+  const ladderList = $('ladderList'); ladderList.innerHTML = '';
+  ladder.forEach(m=>{
+    const b = document.createElement('button'); b.className = 'buy';
+    b.textContent = m.bought ? `${m.name} ✅` : `${m.name} — Cost: ${format(m.cost)} PP`;
+    b.disabled = m.bought;
+    b.onclick = ()=> buyModifier(m.id);
+    ladderList.appendChild(b);
+  });
+
+  // achievements
+  const ach = $('achievementList'); ach.innerHTML = '';
+  achievements.forEach(a=>{
+    const d = document.createElement('div'); d.textContent = a.name + (a.earned ? ' ✅' : '');
+    ach.appendChild(d);
+  });
+}
+
+function saveGame(){
+  const save = { coins, cpc, cps, prestigePoints, upgrades, ladder, prestigeMultiplier, achievements };
+  localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+  showPopup('Saved');
+  log('Saved game');
+}
+function loadGame(){
+  const raw = localStorage.getItem(SAVE_KEY);
+  if(!raw) return;
+  try{
+    const s = JSON.parse(raw);
+    coins = s.coins ?? coins;
+    cpc = s.cpc ?? cpc;
+    cps = s.cps ?? cps;
+    prestigePoints = s.prestigePoints ?? prestigePoints;
+    upgrades = s.upgrades ?? upgrades;
+    ladder = s.ladder ?? ladder;
+    prestigeMultiplier = s.prestigeMultiplier ?? prestigeMultiplier;
+    achievements = s.achievements ?? achievements;
+    log('Loaded game');
+    updateUI();
+  }catch(e){ console.error('load failed', e); }
+}
+function resetGame(){
+  if(!confirm('Reset all progress?')) return;
+  localStorage.removeItem(SAVE_KEY);
+  location.reload();
+}
+
+/* -------------------------
+   Game loop, autosave, events
+   ------------------------- */
+$('clickBtn').addEventListener('click', clickCoin);
+$('saveBtn').addEventListener('click', saveGame);
+$('resetBtn').addEventListener('click', resetGame);
+$('prestigeBtn').addEventListener('click', prestige);
+$('tutorialNext').addEventListener('click', ()=>{
+  const texts = [
+    "Click the big CLICK button to earn coins.",
+    "Buy CPC boosters to increase coins per click (CPC).",
+    "Buy CPS generators for passive income (coins/sec).",
+    "When you have tons of coins you can Prestige for Prestige Points (PP).",
+    "Spend PP in the Prestige Ladder for permanent boosts. Enjoy!"
+  ];
+  tutorialStep++;
+  if(tutorialStep < texts.length) $('tutorialText').textContent = texts[tutorialStep];
+  else $('tutorialOverlay').sty
